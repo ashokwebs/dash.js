@@ -5240,6 +5240,8 @@ export interface TextTracks {
 
     setCurrentTrackIdx(idx: number): void;
 
+    setManualModeForTrackIdx(idx: number, mode: string): void;
+
     setModeForTrackIdx(idx: number, mode: string): void;
 }
 

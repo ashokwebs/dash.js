@@ -437,6 +437,79 @@ describe('TextTracks', () => {
             expect(enterEvents.length).toBe(1);
         });
 
+        describe('in manual cue processing', () => {
+            // Both tracks have an active cue at 1 s, the English one is selected
+            function addTwoTracksWithCues() {
+                addTwoTracks();
+                videoModelMock.tracks = videoModelMock.getElement().textTracks;
+                videoModelMock.time = 1;
+                [0, 1].forEach((idx) => {
+                    textTracks.addCaptions(idx, 0, [{ type: 'noHtml', data: SUBTITLE_DATA, start: 0, end: 2 }]);
+                });
+            }
+
+            function selectGermanTrack() {
+                textTracks.setModeForTrackIdx(0, 'hidden');
+                textTracks.setCurrentTrackIdx(1);
+                textTracks.setManualModeForTrackIdx(1, 'showing');
+            }
+
+            it('enters the cue once and exits it once when its track is selected mid-cue', () => {
+                addTwoTracksWithCues();
+                selectGermanTrack();
+
+                textTracks.manualCueProcessing(1);
+                textTracks.manualCueProcessing(1.5);
+                expect(enterEvents.length).toBe(1);
+                textTracks.manualCueProcessing(3);
+
+                expect(enterEvents.length).toBe(1);
+                expect(exitEvents).toEqual(enterEvents);
+            });
+
+            it('exits a cue that was entered on track selection and ended before the next processing', () => {
+                addTwoTracksWithCues();
+                selectGermanTrack();
+
+                textTracks.manualCueProcessing(3);
+
+                expect(enterEvents.length).toBe(1);
+                expect(exitEvents).toEqual(enterEvents);
+            });
+
+            it('exits a cue that was entered on track selection when the manual tracks are disabled', () => {
+                addTwoTracksWithCues();
+                selectGermanTrack();
+
+                textTracks.disableManualTracks();
+
+                expect(enterEvents.length).toBe(1);
+                expect(exitEvents).toEqual(enterEvents);
+            });
+
+            it('enters a cue again when the playback position returns to it', () => {
+                addTwoTracksWithCues();
+
+                textTracks.manualCueProcessing(1);
+                textTracks.manualCueProcessing(3);
+                textTracks.manualCueProcessing(1);
+
+                expect(enterEvents.length).toBe(2);
+                expect(enterEvents[1]).toBe(enterEvents[0]);
+                expect(exitEvents.length).toBe(1);
+            });
+
+            it('does not enter the cues of a track that is not selected', () => {
+                addTwoTracksWithCues();
+                textTracks.setModeForTrackIdx(0, 'hidden');
+                textTracks.setManualModeForTrackIdx(1, 'showing');
+
+                textTracks.manualCueProcessing(1);
+
+                expect(enterEvents).toEqual([]);
+            });
+        });
+
         it('exits the active cues when all cues of the track are deleted', () => {
             const [engTrack] = addTwoTracks();
             engTrack.manualMode = 'showing';
@@ -1157,6 +1230,19 @@ describe('TextTracks', () => {
 
             expect(track.mode).toBe('showing');
             expect(track.manualMode).toBe('showing');
+        });
+    });
+
+    describe('setManualModeForTrackIdx', () => {
+        it('sets the manual mode and keeps the mode of the track', () => {
+            addTrackInfo();
+            textTracks.createTracks();
+            const track = videoModelMock.getTextTrack('subtitles', 'eng');
+
+            textTracks.setManualModeForTrackIdx(0, 'hidden');
+
+            expect(track.manualMode).toBe('hidden');
+            expect(track.mode).toBe('showing');
         });
     });
 

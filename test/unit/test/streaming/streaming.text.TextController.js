@@ -10,6 +10,7 @@ import Settings from '../../../../src/core/Settings.js';
 import FactoryMaker from '../../../../src/core/FactoryMaker.js';
 import EventBus from '../../../../src/core/EventBus.js';
 import Events from '../../../../src/core/events/Events.js';
+import MediaPlayerEvents from '../../../../src/streaming/MediaPlayerEvents.js';
 import DashConstants from '../../../../src/dash/constants/DashConstants.js';
 
 describe('TextController', () => {
@@ -92,6 +93,7 @@ describe('TextController', () => {
                 deleteAllTextTracks: vi.fn(),
                 disableManualTracks: vi.fn(),
                 invalidateCueWindow: vi.fn(),
+                setManualModeForTrackIdx: vi.fn(),
                 setModeForTrackIdx: vi.fn(),
                 updateTextTrackWindow: vi.fn(),
                 manualCueProcessing: vi.fn(),
@@ -867,6 +869,55 @@ describe('TextController', () => {
             });
         });
 
+        describe('with custom WebVTT rendering and dispatchForManualRendering', () => {
+            it('dispatches the cue events of the selected track after every track switch', () => {
+                settings.update({
+                    streaming: {
+                        text: {
+                            defaultEnabled: true,
+                            dispatchForManualRendering: true,
+                            webvtt: { customRenderingEnabled: true }
+                        }
+                    }
+                });
+                let textTracks;
+                FactoryMaker.extend('TextTracks', function () {
+                    textTracks = this.parent;
+                    return {};
+                }, true, context);
+                videoModelMock.tracks = videoModelMock.getElement().textTracks;
+                textController = createUnderTest();
+                const mediaInfos = ['ger', 'eng'].map((lang, index) => ({
+                    index, id: lang, lang, labels: [], roles: [], mimeType: 'text/vtt', isFragmented: false, isEmbedded: false
+                }));
+                textController.addMediaInfosToBuffer(streamInfo, Constants.TEXT, mediaInfos);
+                textController.createTracks(streamInfo);
+                ['ger', 'eng'].forEach((lang, idx) => {
+                    textTracks.addCaptions(idx, 0, [2, 4, 6].map((start) => ({ data: `${lang} ${start}`, start, end: start + 1 })));
+                });
+                const cueEvents = [];
+                eventBus.on(MediaPlayerEvents.CUE_ENTER, (cue) => cueEvents.push(`enter ${cue.text}`));
+                eventBus.on(MediaPlayerEvents.CUE_EXIT, () => cueEvents.push('exit'));
+                const playTo = (time) => {
+                    videoModelMock.time = time;
+                    eventBus.trigger(MediaPlayerEvents.PLAYBACK_TIME_UPDATED, { streamId: streamInfo.id, time });
+                };
+
+                textController.setTextTrack(streamInfo.id, 0);
+                playTo(2.5);
+                playTo(3.5);
+                textController.setTextTrack(streamInfo.id, 1);
+                playTo(4.5);
+                playTo(5.5);
+                textController.setTextTrack(streamInfo.id, 0);
+                playTo(6.5);
+                playTo(7.5);
+
+                expect(cueEvents).toEqual(['enter ger 2', 'exit', 'enter eng 4', 'exit', 'enter ger 6', 'exit']);
+                expect(Array.from(videoModelMock.tracks).map(({ mode }) => mode)).not.toContain(Constants.TEXT_SHOWING);
+            });
+        });
+
         describe('switching to a fragmented track', () => {
             const fragmentedTrack = { lang: 'ger', id: 'track1', isFragmented: true, isEmbedded: false };
             const otherFragmentedTrack = { lang: 'eng', id: 'track2', isFragmented: true, isEmbedded: false };
@@ -1080,6 +1131,7 @@ describe('TextController', () => {
                 textController.setTextTrack(streamInfo.id, 1);
 
                 expect(stubs.textTracks.setModeForTrackIdx).not.toHaveBeenCalled();
+                expect(stubs.textTracks.setManualModeForTrackIdx.mock.calls).toEqual([[1, Constants.TEXT_SHOWING]]);
                 expect(mediaController.setTrack).toHaveBeenCalledWith(eng);
             });
 

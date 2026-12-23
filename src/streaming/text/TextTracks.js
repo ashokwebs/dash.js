@@ -746,12 +746,7 @@ function TextTracks(config) {
             if (_isHTMLCue(currentItem) && currentCaptionEventCue && currentCaptionEventCue.cueID !== cue.cueID) {
                 _exitDispatchedCue(currentCaptionEventCue);
             }
-            // We need to delete the type attribute to be able to dispatch via th event bus
-            delete cue.type;
-
-            currentCaptionEventCue = cue;
-            dispatchedCues.add(cue);
-            _triggerCueEnter(cue);
+            _enterDispatchedCue(cue);
         }
 
         cue.onexit = function () {
@@ -759,6 +754,19 @@ function TextTracks(config) {
         }
 
         return cue;
+    }
+
+    function _enterDispatchedCue(cue) {
+        if (dispatchedCues.has(cue)) {
+            return;
+        }
+
+        // We need to delete the type attribute to be able to dispatch via the event bus
+        delete cue.type;
+
+        currentCaptionEventCue = cue;
+        dispatchedCues.add(cue);
+        _triggerCueEnter(cue);
     }
 
     /*
@@ -930,16 +938,25 @@ function TextTracks(config) {
                 return;
             }
 
+            const dispatchForManualRendering = settings.get().streaming.text.dispatchForManualRendering;
+
+            // Same check as for the native enter events: only the cues of the selected track may be dispatched
+            if (dispatchForManualRendering && track !== getTrackByIdx(currentTrackIdx)) {
+                return;
+            }
+
             const prevActiveCues = cueData.activeCues;
             const newActiveCues = cueData.allCues.findCuesAtTime(time);
 
-            const cuesToExit = prevActiveCues.filter(cue => !newActiveCues.includes(cue));
+            // Selecting a track dispatches its active cues before they are in activeCues, see _dispatchActiveCues
+            const cuesOnScreen = dispatchForManualRendering ? Array.from(dispatchedCues) : prevActiveCues;
+            const cuesToExit = cuesOnScreen.filter(cue => !newActiveCues.includes(cue));
             const cuesToEnter = newActiveCues.filter(cue => !prevActiveCues.includes(cue));
 
             // Exit cues that are no longer active
             cuesToExit.forEach((cue) => {
-                if (settings.get().streaming.text.dispatchForManualRendering) {
-                    _triggerCueExit(cue);
+                if (dispatchForManualRendering) {
+                    _exitDispatchedCue(cue);
                 } else {
                     _removeManualCue(cue);
                 }
@@ -947,8 +964,8 @@ function TextTracks(config) {
 
             // Enter cues that are newly active
             cuesToEnter.forEach((cue) => {
-                if (settings.get().streaming.text.dispatchForManualRendering) {
-                    _triggerCueEnter(cue);
+                if (dispatchForManualRendering) {
+                    _enterDispatchedCue(cue);
                 } else {
                     // eslint-disable-next-line no-undef
                     WebVTT.processCues(window, [cue], vttCaptionContainer, cue.cueID);
@@ -984,13 +1001,11 @@ function TextTracks(config) {
             }
 
             // Exit all currently active cues for this track
-            cueData.activeCues.forEach((cue) => {
-                if (settings.get().streaming.text.dispatchForManualRendering) {
-                    _triggerCueExit(cue);
-                } else {
-                    _removeManualCue(cue);
-                }
-            });
+            if (settings.get().streaming.text.dispatchForManualRendering) {
+                _exitAllDispatchedCues();
+            } else {
+                cueData.activeCues.forEach(_removeManualCue);
+            }
 
             // Clear the activeCues for this track
             cueData.activeCues = [];
@@ -1158,7 +1173,7 @@ function TextTracks(config) {
 
             cuesToRemove.forEach(cue => {
                 if (settings.get().streaming.text.dispatchForManualRendering) {
-                    _triggerCueExit(cue);
+                    _exitDispatchedCue(cue);
                 } else {
                     _removeManualCue(cue);
                 }
@@ -1269,6 +1284,12 @@ function TextTracks(config) {
         if (track && track.mode !== mode) {
             track.mode = mode;
         }
+        setManualModeForTrackIdx(idx, mode);
+    }
+
+    /* Only sets the internal flag used by manualCueProcessing, the mode of the native TextTrack is not changed. */
+    function setManualModeForTrackIdx(idx, mode) {
+        const track = getTrackByIdx(idx);
         if (track && track.manualMode !== mode) {
             track.manualMode = mode;
         }
@@ -1297,6 +1318,7 @@ function TextTracks(config) {
         initialize,
         manualCueProcessing,
         setCurrentTrackIdx,
+        setManualModeForTrackIdx,
         setModeForTrackIdx,
         updateTextTrackWindow,
         invalidateCueWindow,

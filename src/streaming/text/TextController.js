@@ -431,8 +431,13 @@ function TextController(config) {
 
         const dispatchForManualRendering = settings.get().streaming.text.dispatchForManualRendering;
 
-        if (currentTrackInfo && !dispatchForManualRendering && (currentTrackInfo.mode !== Constants.TEXT_DISABLED)) {
-            textTracks[streamId].setModeForTrackIdx(idx, Constants.TEXT_SHOWING);
+        if (currentTrackInfo && (currentTrackInfo.mode !== Constants.TEXT_DISABLED)) {
+            if (dispatchForManualRendering) {
+                // The application renders the cues, so the native track must not be shown
+                textTracks[streamId].setManualModeForTrackIdx(idx, Constants.TEXT_SHOWING);
+            } else {
+                textTracks[streamId].setModeForTrackIdx(idx, Constants.TEXT_SHOWING);
+            }
         }
 
         if (currentTrackInfo && currentTrackInfo.isFragmented && !currentTrackInfo.isEmbedded) {
